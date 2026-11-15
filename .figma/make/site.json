@@ -1,0 +1,10 @@
+{
+  "description": "Explore Kalai Kannan’s developer portfolio to discover his skills, projects, education, and achievements, and connect about building useful digital experiences.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
