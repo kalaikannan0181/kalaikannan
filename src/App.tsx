@@ -120,11 +120,11 @@ async function fetchPortfolioFromServer(): Promise<PortfolioData> {
   }
 }
 
-async function savePortfolioToServer(nextPortfolio: PortfolioData) {
+async function savePortfolioToServer(nextPortfolio: PortfolioData, csrfToken: string) {
   const response = await fetch(`${API_BASE}/portfolio`, {
     method: 'POST',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
     body: JSON.stringify(nextPortfolio),
   })
 
@@ -719,7 +719,7 @@ function BackToTop() {
   return <a href="#home" className={visible ? 'back-top is-visible' : 'back-top'} aria-label="Back to top">↑</a>
 }
 
-function AdminAccessPanel({ onUnlock }: { onUnlock: (code: string) => void }) {
+function AdminAccessPanel({ onUnlock }: { onUnlock: (csrfToken: string) => void }) {
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
@@ -742,14 +742,14 @@ function AdminAccessPanel({ onUnlock }: { onUnlock: (code: string) => void }) {
         body: JSON.stringify({ passphrase: code.trim() }),
       })
 
-      const payload = (await response.json().catch(() => null)) as { error?: string; ok?: boolean } | null
-      if (!response.ok || !payload?.ok) {
+      const payload = (await response.json().catch(() => null)) as { error?: string; ok?: boolean; csrfToken?: string } | null
+      if (!response.ok || !payload?.ok || !payload.csrfToken) {
         setError(payload?.error || 'Incorrect secret passphrase.')
         setPending(false)
         return
       }
 
-      onUnlock(code.trim())
+      onUnlock(payload.csrfToken)
     } catch {
       setError('Unable to verify the passphrase right now.')
     } finally {
@@ -777,10 +777,12 @@ function ImageUploadField({
   label,
   value,
   onChange,
+  csrfToken,
 }: {
   label: string
   value: string
   onChange: (imageUrl: string) => void
+  csrfToken: string
 }) {
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState('')
@@ -820,7 +822,7 @@ function ImageUploadField({
       const response = await fetch(`${API_BASE}/uploads`, {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
         body: JSON.stringify({ dataUrl }),
       })
       const payload = (await response.json().catch(() => null)) as { error?: string; url?: string } | null
@@ -855,10 +857,12 @@ function ImageUploadField({
 
 function PortfolioEditor({
   portfolio,
+  csrfToken,
   onClose,
   onUpdate,
 }: {
   portfolio: PortfolioData
+  csrfToken: string
   onClose: () => void
   onUpdate: (next: PortfolioData) => void
 }) {
@@ -963,7 +967,7 @@ function PortfolioEditor({
             <label className="full-width">Headline<input value={portfolio.profile.headline} onChange={(event) => updateProfile('headline', event.target.value)} /></label>
             <label className="full-width">Description<textarea value={portfolio.profile.description} onChange={(event) => updateProfile('description', event.target.value)} /></label>
             <label>Location<input value={portfolio.profile.location} onChange={(event) => updateProfile('location', event.target.value)} /></label>
-            <ImageUploadField label="Profile photo" value={portfolio.profile.photo} onChange={(imageUrl) => updateProfile('photo', imageUrl)} />
+            <ImageUploadField label="Profile photo" value={portfolio.profile.photo} csrfToken={csrfToken} onChange={(imageUrl) => updateProfile('photo', imageUrl)} />
             <label className="full-width">Photo alt text<input value={portfolio.profile.photoAlt} onChange={(event) => updateProfile('photoAlt', event.target.value)} /></label>
           </div>
         </div>
@@ -1012,7 +1016,7 @@ function PortfolioEditor({
                   <label>Status<input value={project.status} onChange={(event) => updateProject(index, 'status', event.target.value)} /></label>
                   <label>Live URL<input value={project.live ?? ''} onChange={(event) => updateProject(index, 'live', event.target.value)} /></label>
                   <label>Visual<input value={project.visual} onChange={(event) => updateProject(index, 'visual', event.target.value)} /></label>
-                  <ImageUploadField label="Project thumbnail" value={project.image ?? ''} onChange={(imageUrl) => updateProject(index, 'image', imageUrl)} />
+                  <ImageUploadField label="Project thumbnail" value={project.image ?? ''} csrfToken={csrfToken} onChange={(imageUrl) => updateProject(index, 'image', imageUrl)} />
                   <label className="full-width">Description<textarea value={project.description} onChange={(event) => updateProject(index, 'description', event.target.value)} /></label>
                   <label className="full-width">Problem<textarea value={project.problem} onChange={(event) => updateProject(index, 'problem', event.target.value)} /></label>
                   <label className="full-width">Solution<textarea value={project.solution} onChange={(event) => updateProject(index, 'solution', event.target.value)} /></label>
@@ -1039,7 +1043,7 @@ function PortfolioEditor({
                   <label>Label<input value={achievement.label} onChange={(event) => updateAchievement(index, 'label', event.target.value)} /></label>
                   <label>Accent<input value={achievement.accent} onChange={(event) => updateAchievement(index, 'accent', event.target.value)} /></label>
                   <label className="full-width">Description<input value={achievement.description} onChange={(event) => updateAchievement(index, 'description', event.target.value)} /></label>
-                  <ImageUploadField label="Achievement image / certificate" value={achievement.image ?? ''} onChange={(imageUrl) => {
+                  <ImageUploadField label="Achievement image / certificate" value={achievement.image ?? ''} csrfToken={csrfToken} onChange={(imageUrl) => {
                     const nextAchievements = [...portfolio.achievements]
                     nextAchievements[index] = { ...nextAchievements[index], image: imageUrl }
                     onUpdate({ ...portfolio, achievements: nextAchievements })
@@ -1096,6 +1100,7 @@ function EditModeToolbar({
 export default function App() {
   const [portfolio, setPortfolio] = useState<PortfolioData>(defaultPortfolio)
   const [isUnlocked, setIsUnlocked] = useState(false)
+  const [csrfToken, setCsrfToken] = useState('')
   const [showSecretPrompt, setShowSecretPrompt] = useState(false)
   const [showEditor, setShowEditor] = useState(false)
   const [isPreviewing, setIsPreviewing] = useState(false)
@@ -1116,8 +1121,9 @@ export default function App() {
       try {
         const sessionResponse = await fetch(`${API_BASE}/auth/session`, { credentials: 'include' })
         if (!sessionResponse.ok) return
-        const sessionPayload = (await sessionResponse.json()) as { authenticated?: boolean }
-        if (sessionPayload.authenticated) {
+        const sessionPayload = (await sessionResponse.json()) as { authenticated?: boolean; csrfToken?: string }
+        if (sessionPayload.authenticated && sessionPayload.csrfToken) {
+          setCsrfToken(sessionPayload.csrfToken)
           setIsUnlocked(true)
           setShowEditor(true)
         }
@@ -1157,17 +1163,18 @@ export default function App() {
     setPortfolio(nextPortfolio)
   }
 
-  const handleUnlock = () => {
+  const handleUnlock = (nextCsrfToken: string) => {
     setShowSecretPrompt(false)
     setShowEditor(true)
     setIsUnlocked(true)
     setIsPreviewing(false)
+    setCsrfToken(nextCsrfToken)
   }
 
   const handleSave = async () => {
     setIsSaving(true)
     try {
-      await savePortfolioToServer(portfolio)
+      await savePortfolioToServer(portfolio, csrfToken)
       setShowEditor(true)
     } catch (error) {
       window.alert(error instanceof Error ? error.message : 'Unable to save the portfolio right now.')
@@ -1198,6 +1205,7 @@ export default function App() {
     setIsUnlocked(false)
     setShowSecretPrompt(false)
     setIsPreviewing(false)
+    setCsrfToken('')
 
     try {
       await fetch(`${API_BASE}/auth/logout`, {
@@ -1212,7 +1220,7 @@ export default function App() {
   return (
     <>
       {showSecretPrompt && !isUnlocked && <AdminAccessPanel onUnlock={handleUnlock} />}
-      {isUnlocked && showEditor && <PortfolioEditor portfolio={portfolio} onClose={() => setShowEditor(false)} onUpdate={updatePortfolioState} />}
+      {isUnlocked && showEditor && <PortfolioEditor portfolio={portfolio} csrfToken={csrfToken} onClose={() => setShowEditor(false)} onUpdate={updatePortfolioState} />}
       <Navbar onSecretAccess={() => setShowSecretPrompt(true)} />
       <main>
         <Hero profileData={portfolio.profile} />

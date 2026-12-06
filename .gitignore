@@ -3,6 +3,7 @@ dist/
 build/
 .cache/
 .env*
+!.env.example
 /cookie.txt
 .vite/
 vite.config.*.timestamp-*
